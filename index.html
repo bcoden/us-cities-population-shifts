@@ -1,0 +1,1632 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>U.S. Cities Population Shifts (1920–2024) — 100 Years of American Urbanization</title>
+<script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
+<style>
+  :root {
+    --bg: #070b14;
+    --panel: #0d1424;
+    --panel-2: #111b30;
+    --border: #1e2c48;
+    --text: #e6edf7;
+    --muted: #8b9bb8;
+    --accent: #38bdf8;
+    --boom: #00f5d4;
+    --grow: #38bdf8;
+    --flat: #94a3b8;
+    --dip: #fb923c;
+    --drop: #f43f5e;
+    --ne: #818cf8;
+    --mw: #f59e0b;
+    --s: #10b981;
+    --w: #ec4899;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .app {
+    display: grid;
+    grid-template-rows: 58px 1fr 94px;
+    grid-template-columns: 1fr 380px;
+    width: 100vw;
+    height: 100vh;
+  }
+
+  /* HEADER */
+  header {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 20px;
+    background: linear-gradient(180deg, #0e1629 0%, #0a101f 100%);
+    border-bottom: 1px solid var(--border);
+    gap: 14px;
+    z-index: 20;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+  .brand-dot {
+    width: 10px; height: 10px; border-radius: 50%;
+    background: var(--boom);
+    box-shadow: 0 0 12px var(--boom);
+    flex-shrink: 0;
+  }
+  .brand h1 {
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+  }
+  .brand .subtitle {
+    font-size: 12px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .controls-top {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: nowrap;
+  }
+  .search-wrap {
+    position: relative;
+  }
+  .search-wrap input {
+    background: #0a1222;
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 6px 10px 6px 28px;
+    border-radius: 8px;
+    font-size: 12px;
+    width: 175px;
+    outline: none;
+    transition: border-color .15s;
+  }
+  .search-wrap input:focus { border-color: var(--accent); }
+  .search-wrap svg {
+    position: absolute; left: 9px; top: 50%; transform: translateY(-50%);
+    width: 13px; height: 13px; color: var(--muted); pointer-events: none;
+  }
+  .search-results {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0; right: 0;
+    background: #101a30;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    max-height: 220px;
+    overflow-y: auto;
+    z-index: 60;
+    display: none;
+    box-shadow: 0 12px 30px rgba(0,0,0,0.55);
+  }
+  .search-results.open { display: block; }
+  .search-item {
+    padding: 7px 10px;
+    font-size: 12px;
+    cursor: pointer;
+    display: flex;
+    justify-content: space-between;
+    color: var(--text);
+  }
+  .search-item:hover { background: #1a2947; }
+  .search-item span:last-child { color: var(--muted); font-size: 11px; }
+
+  .segmented {
+    display: inline-flex;
+    background: #09101f;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 2px;
+  }
+  .segmented button {
+    background: transparent;
+    border: none;
+    color: var(--muted);
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 4px 9px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all .15s;
+    white-space: nowrap;
+  }
+  .segmented button.active {
+    background: #1c2d4f;
+    color: #fff;
+  }
+  .pill-btn {
+    background: #0d1629;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 5px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all .15s;
+    white-space: nowrap;
+  }
+  .pill-btn.active {
+    border-color: var(--accent);
+    color: #fff;
+    background: rgba(56, 189, 248, 0.14);
+  }
+
+  /* MAP STAGE */
+  .map-stage {
+    position: relative;
+    overflow: hidden;
+    background:
+      radial-gradient(ellipse at 48% 45%, #0f1b33 0%, #070b14 72%);
+  }
+  #mapSvg, #mapCanvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+  #mapSvg { pointer-events: none; }
+  #mapCanvas { cursor: crosshair; }
+
+  .year-hud {
+    position: absolute;
+    top: 16px;
+    left: 20px;
+    pointer-events: none;
+    z-index: 10;
+  }
+  .year-big {
+    font-size: 56px;
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: -0.04em;
+    font-variant-numeric: tabular-nums;
+    background: linear-gradient(180deg, #ffffff 15%, #94b8e8 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    filter: drop-shadow(0 4px 18px rgba(0,0,0,0.65));
+  }
+  .era-badge {
+    margin-top: 6px;
+    display: inline-block;
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--boom);
+    background: rgba(0, 245, 212, 0.08);
+    border: 1px solid rgba(0, 245, 212, 0.25);
+    padding: 3px 8px;
+    border-radius: 999px;
+  }
+  .era-desc {
+    margin-top: 5px;
+    max-width: 340px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: #b4c4de;
+    text-shadow: 0 1px 6px rgba(0,0,0,0.8);
+  }
+
+  .kpi-strip {
+    position: absolute;
+    top: 16px;
+    right: 18px;
+    display: flex;
+    gap: 10px;
+    pointer-events: none;
+    z-index: 10;
+  }
+  .kpi {
+    background: rgba(11, 18, 34, 0.82);
+    backdrop-filter: blur(8px);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 8px 12px;
+    min-width: 118px;
+  }
+  .kpi .lbl {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+  }
+  .kpi .val {
+    font-size: 16px;
+    font-weight: 700;
+    margin-top: 2px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .legend-box {
+    position: absolute;
+    bottom: 14px;
+    left: 20px;
+    background: rgba(11, 18, 34, 0.85);
+    backdrop-filter: blur(8px);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 9px 12px;
+    z-index: 10;
+    pointer-events: none;
+  }
+  .legend-title {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+    margin-bottom: 6px;
+  }
+  .legend-items {
+    display: flex;
+    gap: 11px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    color: #cbd5e1;
+  }
+  .swatch {
+    width: 9px; height: 9px; border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  /* TOOLTIP */
+  #tooltip {
+    position: absolute;
+    pointer-events: none;
+    background: rgba(9, 15, 29, 0.96);
+    border: 1px solid #2b416b;
+    border-radius: 10px;
+    padding: 10px 12px;
+    min-width: 195px;
+    box-shadow: 0 12px 30px rgba(0,0,0,0.65);
+    z-index: 40;
+    display: none;
+    font-size: 12px;
+  }
+  #tooltip .tt-head {
+    display: flex; justify-content: space-between; align-items: baseline; gap: 10px;
+    margin-bottom: 6px;
+  }
+  #tooltip .tt-name { font-weight: 700; font-size: 13.5px; color: #fff; }
+  #tooltip .tt-rank { font-size: 11px; color: var(--accent); font-weight: 700; }
+  #tooltip .tt-row {
+    display: flex; justify-content: space-between; gap: 12px;
+    margin-top: 3px; color: var(--muted); font-size: 11.5px;
+  }
+  #tooltip .tt-row strong { color: var(--text); font-variant-numeric: tabular-nums; }
+  #tooltip .tt-hint { margin-top: 6px; font-size: 10.5px; color: #6c82a8; }
+
+  /* CITY DETAIL DRAWER */
+  #cityDrawer {
+    position: absolute;
+    bottom: 14px;
+    right: 18px;
+    width: 315px;
+    background: rgba(11, 18, 34, 0.95);
+    backdrop-filter: blur(12px);
+    border: 1px solid #2a3f66;
+    border-radius: 12px;
+    padding: 14px 15px;
+    z-index: 30;
+    box-shadow: 0 18px 40px rgba(0,0,0,0.65);
+    display: none;
+  }
+  #cityDrawer.open { display: block; }
+  .drawer-head {
+    display: flex; justify-content: space-between; align-items: flex-start;
+  }
+  .drawer-title { font-size: 16px; font-weight: 800; }
+  .drawer-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+  .drawer-close {
+    background: transparent; border: none; color: var(--muted);
+    font-size: 18px; line-height: 1; cursor: pointer; padding: 2px 5px;
+  }
+  .drawer-close:hover { color: #fff; }
+  .drawer-stats {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+    margin: 10px 0;
+  }
+  .d-stat {
+    background: rgba(255,255,255,0.03);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 8px;
+  }
+  .d-stat .k { font-size: 10px; color: var(--muted); text-transform: uppercase; }
+  .d-stat .v { font-size: 13px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  #sparklineSvg {
+    width: 100%; height: 90px; display: block; margin: 6px 0;
+  }
+  .drawer-note {
+    font-size: 11.5px; line-height: 1.45; color: #b7c6df;
+    margin-top: 4px;
+  }
+
+  /* SIDEBAR */
+  aside {
+    background: var(--panel);
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .side-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    border-bottom: 1px solid var(--border);
+    background: #0a101f;
+  }
+  .side-tabs button {
+    background: transparent;
+    border: none;
+    border-bottom: 2px solid transparent;
+    color: var(--muted);
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 11px 6px;
+    cursor: pointer;
+    transition: all .15s;
+  }
+  .side-tabs button.active {
+    color: #fff;
+    border-bottom-color: var(--accent);
+    background: rgba(56, 189, 248, 0.06);
+  }
+  .side-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px 14px;
+  }
+  .side-section-title {
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: var(--muted);
+    margin-bottom: 8px;
+    display: flex;
+    justify-content: space-between;
+  }
+
+  /* BAR RACE */
+  .race-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .race-row {
+    cursor: pointer;
+    padding: 5px 7px;
+    border-radius: 7px;
+    transition: background .12s;
+  }
+  .race-row:hover { background: rgba(255,255,255,0.04); }
+  .race-row.selected { background: rgba(56, 189, 248, 0.14); }
+  .race-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    font-size: 12px;
+    margin-bottom: 3px;
+  }
+  .race-left {
+    display: flex; align-items: baseline; gap: 6px; min-width: 0;
+  }
+  .race-rank {
+    font-size: 10.5px; font-weight: 700; color: var(--muted);
+    width: 18px; text-align: right; font-variant-numeric: tabular-nums;
+  }
+  .race-city { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .race-st { color: var(--muted); font-size: 11px; }
+  .race-right {
+    display: flex; align-items: baseline; gap: 7px; flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .race-pop { font-weight: 700; font-size: 11.5px; }
+  .race-pct { font-size: 10.5px; font-weight: 700; min-width: 44px; text-align: right; }
+  .race-track {
+    height: 6px;
+    background: #142038;
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .race-bar {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 0.08s linear;
+  }
+
+  /* SHIFTS LIST */
+  .shift-card {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 6px 8px;
+    border-radius: 7px;
+    margin-bottom: 5px;
+    background: rgba(255,255,255,0.025);
+    border: 1px solid rgba(30, 44, 72, 0.7);
+    cursor: pointer;
+    font-size: 12px;
+  }
+  .shift-card:hover { background: rgba(255,255,255,0.06); }
+  .shift-badge {
+    font-size: 11px; font-weight: 800; padding: 2px 7px; border-radius: 999px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* REGIONAL CHART */
+  .region-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .reg-card {
+    background: rgba(255,255,255,0.03);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+  }
+  .reg-card .rt { font-size: 11px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  .reg-card .rv { font-size: 17px; font-weight: 800; margin-top: 3px; font-variant-numeric: tabular-nums; }
+  .reg-card .rs { font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  #regionChartSvg {
+    width: 100%;
+    height: 220px;
+    display: block;
+    background: rgba(7, 11, 20, 0.55);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+  .reg-insight {
+    margin-top: 12px;
+    font-size: 11.5px;
+    line-height: 1.5;
+    color: #9fb2d1;
+    background: rgba(56, 189, 248, 0.06);
+    border: 1px solid rgba(56, 189, 248, 0.2);
+    border-radius: 8px;
+    padding: 9px 11px;
+  }
+
+  /* BOTTOM PLAYER */
+  footer {
+    grid-column: 1 / -1;
+    background: #0a101f;
+    border-top: 1px solid var(--border);
+    padding: 10px 22px 12px;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    z-index: 20;
+  }
+  .play-btn {
+    width: 44px; height: 44px;
+    border-radius: 50%;
+    border: none;
+    background: linear-gradient(135deg, #38bdf8, #00f5d4);
+    color: #06101e;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    box-shadow: 0 0 20px rgba(0, 245, 212, 0.3);
+    transition: transform .12s;
+  }
+  .play-btn:hover { transform: scale(1.06); }
+  .play-btn:active { transform: scale(0.96); }
+
+  .timeline-wrap {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  input[type="range"]#yearSlider {
+    -webkit-appearance: none;
+    width: 100%;
+    height: 6px;
+    border-radius: 999px;
+    background: #1a2947;
+    outline: none;
+    cursor: pointer;
+  }
+  input[type="range"]#yearSlider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 16px; height: 16px;
+    border-radius: 50%;
+    background: #fff;
+    border: 3px solid var(--boom);
+    box-shadow: 0 0 12px rgba(0, 245, 212, 0.65);
+    cursor: pointer;
+  }
+  .decade-ticks {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .decade-ticks button {
+    background: transparent;
+    border: none;
+    color: var(--muted);
+    font-size: 11px;
+    cursor: pointer;
+    padding: 1px 4px;
+    border-radius: 4px;
+    font-variant-numeric: tabular-nums;
+  }
+  .decade-ticks button:hover, .decade-ticks button.active {
+    color: #fff;
+    background: rgba(56, 189, 248, 0.16);
+  }
+
+  .player-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  @media (max-width: 980px) {
+    .app {
+      grid-template-columns: 1fr;
+      grid-template-rows: 56px 1fr 240px 92px;
+    }
+    aside { border-left: none; border-top: 1px solid var(--border); }
+    .brand .subtitle { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- HEADER -->
+  <header>
+    <div class="brand">
+      <div class="brand-dot"></div>
+      <div>
+        <h1>U.S. Cities Population Shifts (1920–2024)</h1>
+        <div class="subtitle">116 Major Cities Across All 50 States + D.C. &middot; U.S. Census Bureau</div>
+      </div>
+    </div>
+
+    <div class="controls-top">
+      <div class="search-wrap">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>
+        </svg>
+        <input id="citySearch" type="text" placeholder="Find a city (e.g. Detroit)..." autocomplete="off" />
+        <div id="searchResults" class="search-results"></div>
+      </div>
+
+      <div class="segmented" id="regionFilter" title="Filter by U.S. Census Region">
+        <button data-reg="ALL" class="active">All</button>
+        <button data-reg="NE">NE</button>
+        <button data-reg="MW">MW</button>
+        <button data-reg="S">South</button>
+        <button data-reg="W">West</button>
+      </div>
+
+      <div class="segmented" id="colorMode" title="Bubble color encoding">
+        <button data-mode="shift" class="active">Decade Shift</button>
+        <button data-mode="region">Region</button>
+      </div>
+
+      <button id="toggleTrail" class="pill-btn active" title="Weighted center of urban population trail">Center Trail</button>
+      <button id="toggleLabels" class="pill-btn active" title="Show top city labels">Labels</button>
+    </div>
+  </header>
+
+  <!-- MAP STAGE -->
+  <main class="map-stage" id="mapStage">
+    <svg id="mapSvg"></svg>
+    <canvas id="mapCanvas"></canvas>
+
+    <div class="year-hud">
+      <div class="year-big" id="yearDisplay">1920</div>
+      <div class="era-badge" id="eraTitle">Roaring Twenties</div>
+      <div class="era-desc" id="eraDesc">Industrial manufacturing and immigration propel New York, Chicago, and Detroit.</div>
+    </div>
+
+    <div class="kpi-strip">
+      <div class="kpi">
+        <div class="lbl">Combined Pop.</div>
+        <div class="val" id="kpiTotal">—</div>
+      </div>
+      <div class="kpi">
+        <div class="lbl">Sun Belt Share</div>
+        <div class="val" id="kpiSunbelt">—</div>
+      </div>
+      <div class="kpi">
+        <div class="lbl">Cities &gt; 1M</div>
+        <div class="val" id="kpiMillion">—</div>
+      </div>
+    </div>
+
+    <div class="legend-box" id="legendBox"></div>
+
+    <div id="tooltip"></div>
+
+    <div id="cityDrawer">
+      <div class="drawer-head">
+        <div>
+          <div class="drawer-title" id="dName">City</div>
+          <div class="drawer-sub" id="dSub">State &middot; Region</div>
+        </div>
+        <button class="drawer-close" id="dClose" title="Close">&times;</button>
+      </div>
+      <div class="drawer-stats">
+        <div class="d-stat"><div class="k" id="dYearLbl">1920 Pop</div><div class="v" id="dPop">—</div></div>
+        <div class="d-stat"><div class="k">Peak Pop</div><div class="v" id="dPeak">—</div></div>
+        <div class="d-stat"><div class="k">1920→2024</div><div class="v" id="dCentury">—</div></div>
+      </div>
+      <svg id="sparklineSvg" viewBox="0 0 285 90"></svg>
+      <div class="drawer-note" id="dNote"></div>
+    </div>
+  </main>
+
+  <!-- SIDEBAR -->
+  <aside>
+    <div class="side-tabs" id="sideTabs">
+      <button data-tab="race" class="active">Top 15 Cities</button>
+      <button data-tab="shifts">Boom &amp; Bust</button>
+      <button data-tab="regions">Regional Shift</button>
+    </div>
+    <div class="side-body" id="sideBody"></div>
+  </aside>
+
+  <!-- BOTTOM TIMELINE -->
+  <footer>
+    <button class="play-btn" id="playBtn" title="Play / Pause (Space)">
+      <svg id="playIcon" width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+        <polygon points="6,4 20,12 6,20"></polygon>
+      </svg>
+    </button>
+
+    <div class="timeline-wrap">
+      <input type="range" id="yearSlider" min="1920" max="2024" step="0.1" value="1920" />
+      <div class="decade-ticks" id="decadeTicks"></div>
+    </div>
+
+    <div class="player-right">
+      <div class="segmented" id="speedControl" title="Playback speed">
+        <button data-speed="0.5">0.5&times;</button>
+        <button data-speed="1" class="active">1&times;</button>
+        <button data-speed="2">2&times;</button>
+        <button data-speed="4">4&times;</button>
+      </div>
+      <button id="resetBtn" class="pill-btn" title="Reset to 1920">Reset</button>
+    </div>
+  </footer>
+</div>
+
+<script>
+const DATASET = {"years":[1920,1930,1940,1950,1960,1970,1980,1990,2000,2010,2020,2024],"cities":[{"n":"New York","s":"NY","r":"NE","lat":40.7128,"lon":-74.006,"p":[5620048,6930446,7454995,7891957,7781984,7894862,7071639,7322564,8008278,8175133,8804190,8478072],"note":"America's largest city throughout the entire century; dipped in the 1970s fiscal crisis before rebounding to record highs."},{"n":"Philadelphia","s":"PA","r":"NE","lat":39.9526,"lon":-75.1652,"p":[1823779,1950961,1931334,2071605,2002512,1948609,1688210,1585577,1517550,1526006,1603797,1573916],"note":"Peaked above 2 million in 1950 before decades of suburbanization; reversed its decline after 2000."},{"n":"Boston","s":"MA","r":"NE","lat":42.3601,"lon":-71.0589,"p":[748060,781188,770816,801444,697197,641071,562994,574283,589141,617594,675647,673458],"note":"Shrank 30% from 1950 to 1980 before biotech, higher education, and finance fueled a sustained revival."},{"n":"Pittsburgh","s":"PA","r":"NE","lat":40.4406,"lon":-79.9959,"p":[588343,669817,671659,676806,604332,520117,423938,369879,334563,305704,302971,307668],"note":"Iconic steel powerhouse that lost over half its population after 1950 before stabilizing around healthcare and robotics."},{"n":"Buffalo","s":"NY","r":"NE","lat":42.8864,"lon":-78.8784,"p":[506775,573076,575901,580132,532759,462768,357870,328123,292648,261310,278349,276617],"note":"Once the 11th-largest U.S. city; saw its first decennial population gain in 70 years in the 2020 Census."},{"n":"Newark","s":"NJ","r":"NE","lat":40.7357,"lon":-74.1724,"p":[414524,442337,429760,438776,405220,381930,329248,275221,273546,277140,311549,317303],"note":"Major industrial hub that declined after 1950 and has recently experienced strong urban revitalization."},{"n":"Jersey City","s":"NJ","r":"NE","lat":40.7178,"lon":-74.0431,"p":[298103,316715,301173,299017,276101,260545,223532,228537,240055,247597,292449,302824],"note":"Surged in the 2010s\u20132020s as a high-rise waterfront extension of the New York metro core."},{"n":"Rochester","s":"NY","r":"NE","lat":43.1566,"lon":-77.6088,"p":[295750,328132,324975,332488,318611,296233,241741,231636,219773,210565,211328,207274],"note":"Home of Kodak and Xerox; peaked in 1950 before industrial restructuring reduced its city-proper footprint."},{"n":"Providence","s":"RI","r":"NE","lat":41.824,"lon":-71.4128,"p":[237595,252981,253504,248674,207498,179213,156804,160728,173618,178042,190934,194706],"note":"New England manufacturing center that rebounded steadily after 1980 through universities and downtown renewal."},{"n":"Syracuse","s":"NY","r":"NE","lat":43.0481,"lon":-76.1474,"p":[171717,209326,205967,220583,216038,197208,170105,163860,147306,145170,148620,146103],"note":"Upstate New York hub that peaked in 1950 and stabilized in the 2010s."},{"n":"Worcester","s":"MA","r":"NE","lat":42.2626,"lon":-71.8023,"p":[179754,195311,193694,203486,186587,176572,161799,169759,172648,181045,206518,211286],"note":"Surpassed its 1950 peak in 2020 as Boston metro affordability pushed growth westward."},{"n":"Hartford","s":"CT","r":"NE","lat":41.7658,"lon":-72.6734,"p":[138036,164072,166267,177397,162178,158017,136392,139739,121578,124775,121054,122129],"note":"Insurance capital whose compact municipal borders saw heavy suburban outflow after 1950."},{"n":"Bridgeport","s":"CT","r":"NE","lat":41.1865,"lon":-73.1952,"p":[143555,146716,147121,158709,156748,156542,142546,141686,139529,144229,148654,151599],"note":"Connecticut's largest city, maintaining steady population around 145k\u2013155k for a century."},{"n":"New Haven","s":"CT","r":"NE","lat":41.3083,"lon":-72.9279,"p":[162537,162655,160605,164443,152048,137707,126109,130474,123626,129779,134023,137562],"note":"Anchored by Yale University and healthcare, showing renewed growth since 2000."},{"n":"Yonkers","s":"NY","r":"NE","lat":40.9312,"lon":-73.8987,"p":[100176,134646,142598,152798,190634,204297,195351,188082,196086,195976,211569,211040],"note":"Inner-ring New York City neighbor that doubled since 1920."},{"n":"Allentown","s":"PA","r":"NE","lat":40.6084,"lon":-75.4902,"p":[73502,92563,96904,106756,108347,109527,103758,105090,106632,118032,125845,127138],"note":"Lehigh Valley center that grew steadily into Pennsylvania's third-largest city."},{"n":"Manchester","s":"NH","r":"NE","lat":42.9956,"lon":-71.4548,"p":[78384,76834,77685,82732,88282,87754,90936,99567,107006,109565,115644,116441],"note":"New Hampshire's largest city, transitioning from textile mills to a diversified regional hub."},{"n":"Portland","s":"ME","r":"NE","lat":43.6591,"lon":-70.2568,"p":[69272,70810,73643,77634,72566,65116,61572,64358,64249,66194,68408,69104],"note":"Maine's coastal economic anchor, holding remarkably steady across the century."},{"n":"Burlington","s":"VT","r":"NE","lat":44.4759,"lon":-73.2121,"p":[22779,24789,27686,33155,35531,38633,37712,39127,38889,42417,44743,44528],"note":"Vermont's largest city on Lake Champlain, nearly doubling over 100 years."},{"n":"Chicago","s":"IL","r":"MW","lat":41.8781,"lon":-87.6298,"p":[2701705,3376438,3396808,3620962,3550404,3366957,3005072,2783726,2896016,2695598,2746388,2721308],"note":"Peaked at 3.62M in 1950 as the nation's #2 city; remains the Midwest's undisputed metropolis."},{"n":"Detroit","s":"MI","r":"MW","lat":42.3314,"lon":-83.0458,"p":[993678,1568662,1623452,1849568,1670144,1511482,1203339,1027974,951270,713777,639111,645705],"note":"The most dramatic boom-and-bust arc in U.S. urban history: soared to #4 in 1950 before losing 65%, now showing first growth in decades."},{"n":"Cleveland","s":"OH","r":"MW","lat":41.4993,"lon":-81.6944,"p":[796841,900429,878336,914808,876050,750903,573822,505616,478403,396815,372624,365379],"note":"America's 5th-largest city in 1920; lost 60% of its city population after 1950."},{"n":"St. Louis","s":"MO","r":"MW","lat":38.627,"lon":-90.1994,"p":[772897,821960,816048,856796,750026,622236,453085,396685,348189,319294,301578,279695],"note":"Locked within 1876 city boundaries, dropping from #6 nationally in 1920 to under 300k today."},{"n":"Milwaukee","s":"WI","r":"MW","lat":43.0389,"lon":-87.9065,"p":[457147,578249,587472,637392,741324,717099,636212,628088,596974,594833,577222,563531],"note":"Expanded via annexation through 1960 before industrial contraction slowed growth."},{"n":"Cincinnati","s":"OH","r":"MW","lat":39.1031,"lon":-84.512,"p":[401247,451160,455610,503998,502550,452524,385457,364040,331285,296943,309317,314915],"note":"Peaked over 500k in 1950; reversed six decades of decline in the 2020 Census."},{"n":"Minneapolis","s":"MN","r":"MW","lat":44.9778,"lon":-93.265,"p":[380582,464356,492370,521718,482872,434400,370951,368383,382618,382578,429954,428579],"note":"Rebounded strongly since 1990 on corporate headquarters, tech, and urban infill."},{"n":"St. Paul","s":"MN","r":"MW","lat":44.9537,"lon":-93.09,"p":[234698,271606,287736,311349,313411,309980,270230,272235,287151,285068,311527,307465],"note":"Twin City to Minneapolis, recovering back to its 1960 peak population."},{"n":"Kansas City","s":"MO","r":"MW","lat":39.0997,"lon":-94.5786,"p":[324410,399746,399178,456622,475539,507087,448159,435146,441545,459787,508090,516032],"note":"Broke past its 1970 record in 2020 to cross 500,000 residents again."},{"n":"Indianapolis","s":"IN","r":"MW","lat":39.7684,"lon":-86.1581,"p":[314194,364161,386972,427173,476258,744624,700807,731327,781870,820445,887642,891484],"note":"Unigov consolidation with Marion County in 1970 vaulted it into the top 15 U.S. cities."},{"n":"Columbus","s":"OH","r":"MW","lat":39.9612,"lon":-82.9988,"p":[237031,290564,306087,375901,471316,539677,564871,632910,711470,787033,905748,933263],"note":"A rare Midwest growth juggernaut: aggressive annexation, OSU, and tech pushed it past 900k."},{"n":"Toledo","s":"OH","r":"MW","lat":41.6528,"lon":-83.5379,"p":[243164,290718,282349,303616,318003,383818,354635,332943,313619,287208,270871,265638],"note":"Great Lakes manufacturing hub that peaked in 1970."},{"n":"Akron","s":"OH","r":"MW","lat":41.0814,"lon":-81.519,"p":[208435,255040,244791,274605,290351,275425,237177,223019,217074,199110,190469,189664],"note":"Former 'Rubber Capital of the World' that peaked in 1960."},{"n":"Dayton","s":"OH","r":"MW","lat":39.7589,"lon":-84.1916,"p":[152559,200982,210718,243872,262332,243601,203371,182044,166179,141527,137644,136346],"note":"Birthplace of aviation; peaked in 1960 before industrial decentralization."},{"n":"Youngstown","s":"OH","r":"MW","lat":41.0998,"lon":-80.6495,"p":[132358,170002,167720,168330,166689,139788,115436,95732,82026,66982,60068,59123],"note":"Emblematic Rust Belt steel city, losing 65% of its population since 1930."},{"n":"Omaha","s":"NE","r":"MW","lat":41.2565,"lon":-95.9345,"p":[191601,214006,223844,251117,301598,347328,314255,335795,390007,408958,486051,489265],"note":"Plains economic anchor that expanded steadily to nearly half a million."},{"n":"Grand Rapids","s":"MI","r":"MW","lat":42.9634,"lon":-85.6681,"p":[137634,168592,164292,176515,177313,197649,181843,189126,197800,188040,198917,200117],"note":"West Michigan hub that crossed 200,000 in recent years."},{"n":"Des Moines","s":"IA","r":"MW","lat":41.5868,"lon":-93.625,"p":[126468,142559,159819,177965,208982,200587,191003,193187,198682,203433,214133,213096],"note":"Iowa's capital and insurance hub, maintaining steady long-term growth."},{"n":"Wichita","s":"KS","r":"MW","lat":37.6872,"lon":-97.3301,"p":[72217,111110,114966,168279,254698,276554,279272,304011,344284,382368,397532,400991],"note":"The 'Air Capital of the World' grew more than 5x since 1920."},{"n":"Fort Wayne","s":"IN","r":"MW","lat":41.0793,"lon":-85.1394,"p":[86549,114946,118410,133607,161776,177671,172196,173072,205727,253691,263886,273203],"note":"Tripled in population over the century through steady growth and annexation."},{"n":"Gary","s":"IN","r":"MW","lat":41.5934,"lon":-87.3464,"p":[55378,100426,111719,133911,178320,175415,151953,116646,102746,80294,69093,67555],"note":"Founded by U.S. Steel; tripled by 1960 before steel automation hollowed out the city."},{"n":"Flint","s":"MI","r":"MW","lat":43.0125,"lon":-83.6875,"p":[91599,156492,151543,163143,196940,193317,159611,140761,124943,102434,81252,79735],"note":"Birthplace of General Motors; lost 60% of its residents since its 1960 peak."},{"n":"Madison","s":"WI","r":"MW","lat":43.0731,"lon":-89.4012,"p":[38378,57899,67447,96056,126706,173258,170616,191262,208054,233209,269840,285300],"note":"University and state-capital dynamo that grew more than 7x since 1920."},{"n":"Lincoln","s":"NE","r":"MW","lat":40.8136,"lon":-96.7026,"p":[54948,75933,81984,98884,128521,149518,171932,191972,225581,258379,291082,300619],"note":"Grew every single decade for 100 years, crossing 300,000 in 2024."},{"n":"Sioux Falls","s":"SD","r":"MW","lat":43.5446,"lon":-96.7311,"p":[25202,33362,40832,52696,65466,72488,81343,100814,123975,153888,192517,213891],"note":"Fast-growing Northern Plains financial and healthcare hub, up 8.5x since 1920."},{"n":"Fargo","s":"ND","r":"MW","lat":46.8772,"lon":-96.7898,"p":[21961,28619,32580,38256,46662,53365,61383,74111,90599,105549,125990,136285],"note":"North Dakota's largest city, growing over 6x over the past century."},{"n":"Houston","s":"TX","r":"S","lat":29.7604,"lon":-95.3698,"p":[138276,292352,384514,596163,938219,1232802,1595138,1630553,1953631,2099451,2304580,2390125],"note":"Energy, space, and medical powerhouse that skyrocketed 17x to become America's 4th-largest city."},{"n":"Dallas","s":"TX","r":"S","lat":32.7767,"lon":-96.797,"p":[158976,260475,294734,434462,679684,844401,904078,1006877,1188580,1197816,1304379,1326087],"note":"Anchor of the booming DFW Metroplex, growing more than 8x since 1920."},{"n":"San Antonio","s":"TX","r":"S","lat":29.4241,"lon":-98.4936,"p":[161379,231542,253854,408442,587718,654153,785880,935933,1144646,1327407,1434625,1526656],"note":"Rose from #41 in 1920 to #7 nationally, adding over 1.3 million residents."},{"n":"Austin","s":"TX","r":"S","lat":30.2672,"lon":-97.7431,"p":[34876,53120,87930,132459,186545,251808,345496,465622,656562,790390,961855,993588],"note":"Exploded nearly 29x from a quiet capital into a global tech and cultural magnet."},{"n":"Fort Worth","s":"TX","r":"S","lat":32.7555,"lon":-97.3308,"p":[106482,163447,177662,278778,356268,393476,385164,447619,534694,741206,918915,1008106],"note":"Crossed 1 million residents in 2024 as one of America's fastest-growing big cities."},{"n":"El Paso","s":"TX","r":"S","lat":31.7619,"lon":-106.485,"p":[77560,102421,96810,130485,276687,322261,425259,515342,563662,649121,678815,681723],"note":"Major border trade and military hub that grew nearly 9x since 1920."},{"n":"Arlington","s":"TX","r":"S","lat":32.7357,"lon":-97.1081,"p":[3031,3661,4240,7692,44775,90643,160113,261721,332969,365438,394266,403672],"note":"Transformed from a town of 3,000 in 1920 into a 400,000-resident DFW powerhouse."},{"n":"Plano","s":"TX","r":"S","lat":33.0198,"lon":-96.6989,"p":[1715,1554,1582,2126,3695,17872,72331,128713,222030,259841,285494,293286],"note":"North Texas suburban boomtown that grew 170x from a farming town of 1,700."},{"n":"Frisco","s":"TX","r":"S","lat":33.1507,"lon":-96.8236,"p":[733,618,670,736,1184,1845,3499,6141,33714,116989,200509,235208],"note":"One of America's fastest-growing cities of the 21st century: 733 residents in 1920 to 235,000+ today."},{"n":"Corpus Christi","s":"TX","r":"S","lat":27.8006,"lon":-97.3964,"p":[10522,27741,57301,108287,167690,204525,231999,257453,277454,305215,317863,317317],"note":"Gulf Coast port city that grew 30x since 1920."},{"n":"Baltimore","s":"MD","r":"S","lat":39.2904,"lon":-76.6122,"p":[733826,804874,859100,949708,939024,905759,786775,736014,651154,620961,585708,568271],"note":"Independent city that peaked near 1 million in 1950 before decades of suburban outflow."},{"n":"Washington","s":"DC","r":"S","lat":38.9072,"lon":-77.0369,"p":[437571,486869,663091,802178,763956,756510,638333,606900,572059,601723,689545,702250],"note":"Surged during WWII to 802k, dipped through 2000, and rebounded strongly over the last two decades."},{"n":"New Orleans","s":"LA","r":"S","lat":29.9511,"lon":-90.0715,"p":[387219,458762,494537,570445,627525,593471,557515,496938,484674,343829,383997,362701],"note":"Peaked in 1960; suffered a sharp drop after Hurricane Katrina in 2005 with partial recovery since."},{"n":"Atlanta","s":"GA","r":"S","lat":33.749,"lon":-84.388,"p":[200616,270366,302288,331314,487455,496973,425022,394017,416474,420003,498715,520070],"note":"Capital of the New South; city proper recently broke its 1970 record amid massive metro expansion."},{"n":"Miami","s":"FL","r":"S","lat":25.7617,"lon":-80.1918,"p":[29571,110637,172172,249276,291688,334859,346865,358548,362470,399457,442241,487014],"note":"Exploded 16x from a resort town of 29,000 into a hemispheric finance and trade capital."},{"n":"Jacksonville","s":"FL","r":"S","lat":30.3322,"lon":-81.6557,"p":[91558,129549,173065,204517,201030,528865,540920,635230,735617,821784,949611,1009833],"note":"Consolidated with Duval County in 1968 and crossed 1 million residents in 2024."},{"n":"Tampa","s":"FL","r":"S","lat":27.9506,"lon":-82.4572,"p":[51608,101161,108391,124681,274970,277767,271523,280015,303447,335709,384959,414547],"note":"Gulf Coast powerhouse that grew 8x over the century, accelerating sharply since 2010."},{"n":"Orlando","s":"FL","r":"S","lat":28.5383,"lon":-81.3792,"p":[9282,27330,36736,52367,88135,99006,128291,164693,185951,238300,307573,334854],"note":"Transformed by aerospace and Walt Disney World (1971), surging 36x since 1920."},{"n":"St. Petersburg","s":"FL","r":"S","lat":27.7676,"lon":-82.6403,"p":[14237,40425,60812,96738,181298,216232,238647,238629,248232,244769,258308,267102],"note":"Sunbelt retiree haven turned vibrant coastal city, up nearly 19x since 1920."},{"n":"Charlotte","s":"NC","r":"S","lat":35.2271,"lon":-80.8431,"p":[46338,82675,100899,134042,201564,241178,314447,395934,540828,731424,874579,943476],"note":"Second-largest U.S. banking center; grew more than 20x since 1920."},{"n":"Raleigh","s":"NC","r":"S","lat":35.7796,"lon":-78.6382,"p":[24418,37379,46897,65679,93931,121577,150255,207951,276093,403892,467665,499825],"note":"Research Triangle anchor approaching half a million residents, up 20x since 1920."},{"n":"Nashville","s":"TN","r":"S","lat":36.1627,"lon":-86.7816,"p":[118342,153866,167402,174307,170874,448003,455651,488374,545524,601222,689447,704963],"note":"Consolidated with Davidson County in 1963; booming healthcare, music, and hospitality hub."},{"n":"Memphis","s":"TN","r":"S","lat":35.1495,"lon":-90.049,"p":[162351,253143,292942,396000,497524,623530,646356,610337,650100,646889,633104,610919],"note":"Mississippi River logistics hub that grew rapidly through 1980 before plateauing."},{"n":"Louisville","s":"KY","r":"S","lat":38.2527,"lon":-85.7585,"p":[234891,307745,319077,369129,390639,361472,298451,269063,256231,597337,633045,640796],"note":"Merged with Jefferson County in 2003, more than doubling its municipal population."},{"n":"Lexington","s":"KY","r":"S","lat":38.0406,"lon":-84.5037,"p":[41534,45736,49304,55534,62810,108137,204165,225366,260512,295803,322570,329437],"note":"Merged with Fayette County in 1974 and has grown steadily ever since."},{"n":"Oklahoma City","s":"OK","r":"S","lat":35.4676,"lon":-97.5164,"p":[91295,185389,204424,243504,324253,366481,403213,444719,506132,579999,681054,712919],"note":"Expansive Plains capital that grew nearly 8x to surpass 700,000."},{"n":"Tulsa","s":"OK","r":"S","lat":36.154,"lon":-95.9928,"p":[72075,141258,142157,182740,261685,331638,360919,367302,393049,391906,413066,415154],"note":"Early oil boomtown that expanded steadily past 400,000."},{"n":"Virginia Beach","s":"VA","r":"S","lat":36.8529,"lon":-75.978,"p":[846,1719,2600,5390,8091,172106,262199,393069,425257,437994,459470,454808],"note":"Merged with Princess Anne County in 1963 to become Virginia's most populous city."},{"n":"Richmond","s":"VA","r":"S","lat":37.5407,"lon":-77.436,"p":[171667,182929,193042,230310,219958,249621,219214,203056,197790,204214,226610,233655],"note":"Historic capital that rebounded strongly in the 2010s\u20132020s."},{"n":"Norfolk","s":"VA","r":"S","lat":36.8508,"lon":-76.2859,"p":[115777,129710,144332,213513,304869,307951,266979,261229,234403,242803,238005,231105],"note":"Home to the world's largest naval base; surged in WWII and 1950s."},{"n":"Birmingham","s":"AL","r":"S","lat":33.5186,"lon":-86.8104,"p":[178806,259678,267583,326037,340887,300910,284413,265968,242820,212237,200733,196357],"note":"Southern steel center ('Magic City') that peaked in 1960 before suburbanization."},{"n":"Huntsville","s":"AL","r":"S","lat":34.7304,"lon":-86.5861,"p":[8018,11554,13050,16437,72365,137802,142513,159789,158216,180105,215006,230402],"note":"Rocket City: NASA and defense engineering propelled it to Alabama's largest city."},{"n":"Charleston","s":"SC","r":"S","lat":32.7765,"lon":-79.9311,"p":[67957,62265,71275,70174,65925,66945,69510,80414,96650,120083,150227,157665],"note":"Historic port city that doubled since 1980 via tourism, aerospace, and port trade."},{"n":"Columbia","s":"SC","r":"S","lat":34.0007,"lon":-81.0348,"p":[37524,51581,62396,86914,97433,113542,101208,98052,116278,129272,136632,144788],"note":"South Carolina's capital, growing nearly 4x since 1920."},{"n":"Little Rock","s":"AR","r":"S","lat":34.7465,"lon":-92.2896,"p":[65142,81679,88039,102213,107813,132483,158461,175795,183133,193524,202591,204774],"note":"Arkansas's capital, crossing 200,000 residents in 2020."},{"n":"Jackson","s":"MS","r":"S","lat":32.2988,"lon":-90.1848,"p":[22817,48282,62107,98271,144422,153968,202895,196637,184256,173514,153701,141449],"note":"Grew rapidly through 1980 before suburban migration reduced its city population."},{"n":"Baton Rouge","s":"LA","r":"S","lat":30.4515,"lon":-91.1871,"p":[21782,30729,34719,125629,152419,165963,219419,219531,227818,229493,227470,220907],"note":"Louisiana's capital grew 10x after 1920 with petrochemicals and LSU."},{"n":"Wilmington","s":"DE","r":"S","lat":39.7447,"lon":-75.5484,"p":[110168,106597,112504,110356,95827,80386,70195,71529,72664,70851,70898,73176],"note":"Delaware's largest city and corporate-charter hub, stabilizing around 72k."},{"n":"Charleston","s":"WV","r":"S","lat":38.3498,"lon":-81.6326,"p":[39608,60408,67914,73501,85796,71505,63968,57287,53421,51400,48864,46601],"note":"West Virginia's capital; peaked in 1960 alongside Appalachian coal and chemical industries."},{"n":"Los Angeles","s":"CA","r":"W","lat":34.0522,"lon":-118.2437,"p":[576673,1238048,1504277,1970358,2479015,2816061,2966850,3485398,3694820,3792621,3898747,3878704],"note":"Soared from #10 in 1920 to #2 nationally by 1990\u2014the defining 20th-century American metropolis."},{"n":"San Francisco","s":"CA","r":"W","lat":37.7749,"lon":-122.4194,"p":[506676,634394,634536,775357,740316,715674,678974,723959,776733,805235,873965,827526],"note":"Constrained on a 47 sq mi peninsula; boomed in WWII and the tech era, with a post-2020 dip."},{"n":"San Diego","s":"CA","r":"W","lat":32.7157,"lon":-117.1611,"p":[74361,147995,203341,334387,573224,696769,875538,1110549,1223400,1307402,1386932,1404452],"note":"Grew nearly 19x from a small Navy town into America's 8th-largest city."},{"n":"San Jose","s":"CA","r":"W","lat":37.3382,"lon":-121.8863,"p":[39642,57651,68457,95280,204196,445779,629442,782248,894943,945942,1013240,997368],"note":"Heart of Silicon Valley: transformed from fruit orchards into a million-resident tech capital."},{"n":"Sacramento","s":"CA","r":"W","lat":38.5816,"lon":-121.4944,"p":[65908,93750,105958,137572,191667,254413,275741,369365,407018,466488,524943,535798],"note":"California's capital grew 8x as Bay Area commuters and state growth expanded inland."},{"n":"Fresno","s":"CA","r":"W","lat":36.7378,"lon":-119.7871,"p":[45086,52513,60685,91669,133929,165972,218202,354202,427652,494665,542107,550105],"note":"Central Valley agricultural hub that grew 12x to exceed half a million residents."},{"n":"Oakland","s":"CA","r":"W","lat":37.8044,"lon":-122.2712,"p":[216261,284063,302163,384575,367548,361561,339337,372242,399484,390724,440646,443554],"note":"East Bay port and cultural center that doubled since 1920."},{"n":"Long Beach","s":"CA","r":"W","lat":33.7701,"lon":-118.1937,"p":[55593,142032,164271,250767,344168,358633,361334,429433,461522,462257,466742,450901],"note":"Major Pacific port city that grew 8x over the century."},{"n":"Bakersfield","s":"CA","r":"W","lat":35.3733,"lon":-119.0187,"p":[18638,26015,29252,34784,56848,69515,105611,174820,247057,347483,403455,417468],"note":"Energy and agriculture hub that surged 22x since 1920."},{"n":"Anaheim","s":"CA","r":"W","lat":33.8366,"lon":-117.9143,"p":[5526,10995,11031,14556,104184,166701,219311,266406,328014,336265,346824,344561],"note":"Disneyland's 1955 opening ignited a 60x explosion from orange groves to major city."},{"n":"Riverside","s":"CA","r":"W","lat":33.9806,"lon":-117.3755,"p":[19341,29696,34696,46764,84332,140089,170876,226505,255166,303871,314998,323757],"note":"Inland Empire anchor that grew 16x over the past 100 years."},{"n":"Stockton","s":"CA","r":"W","lat":37.9577,"lon":-121.2908,"p":[40296,47963,54714,70853,86321,107644,149779,210943,243771,291707,320804,324975],"note":"Inland port city that grew 8x since 1920."},{"n":"Phoenix","s":"AZ","r":"W","lat":33.4484,"lon":-112.074,"p":[29053,48118,65414,106818,439170,581562,789704,983403,1321045,1445632,1608139,1673164],"note":"The ultimate Sun Belt rocket: air conditioning and sprawl propelled it 57x to America's 5th-largest city."},{"n":"Tucson","s":"AZ","r":"W","lat":32.2226,"lon":-110.9747,"p":[20292,32506,36818,45454,212892,262933,330537,405390,486699,520116,542629,554013],"note":"Sonoran Desert city that grew 27x since 1920."},{"n":"Mesa","s":"AZ","r":"W","lat":33.4152,"lon":-111.8315,"p":[3036,3711,7224,16790,33772,62853,152453,288091,396375,439041,504258,517151],"note":"Now larger than Atlanta or Miami\u2014grew 170x from 3,000 residents in 1920."},{"n":"Las Vegas","s":"NV","r":"W","lat":36.1699,"lon":-115.1398,"p":[2304,5165,8422,24624,64405,125787,164674,258295,478434,583756,641903,678922],"note":"From a desert railroad stop of 2,304 people in 1920 to nearly 680,000\u2014a 295x surge."},{"n":"Henderson","s":"NV","r":"W","lat":36.0395,"lon":-114.9817,"p":[200,300,500,3643,12525,16395,24363,64942,175381,257729,317610,350039],"note":"Born as a WWII magnesium plant town; now Nevada's 2nd-largest city with 350,000 residents."},{"n":"Reno","s":"NV","r":"W","lat":39.5296,"lon":-119.8138,"p":[12016,18529,21317,32497,51470,72863,100756,133850,180480,225221,264165,281714],"note":"Sierra foothills hub that grew 23x, boosted recently by tech and logistics."},{"n":"Seattle","s":"WA","r":"W","lat":47.6062,"lon":-122.3321,"p":[315312,365583,368302,467591,557087,530831,493846,516259,563374,608660,737015,780995],"note":"Boeing, Microsoft, and Amazon powered a massive post-1990 boom after a 1970s dip."},{"n":"Spokane","s":"WA","r":"W","lat":47.6588,"lon":-117.426,"p":[104437,115514,122001,161721,181608,170516,171300,177196,195629,208916,228989,230609],"note":"Inland Northwest center that more than doubled over the century."},{"n":"Tacoma","s":"WA","r":"W","lat":47.2529,"lon":-122.4443,"p":[96965,106817,109408,143673,147979,154581,158501,176664,193556,198397,219346,228202],"note":"Puget Sound port city with steady growth across every decade."},{"n":"Portland","s":"OR","r":"W","lat":45.5152,"lon":-122.6784,"p":[258288,301815,305394,373628,372676,382619,366383,437319,529121,583776,652503,635749],"note":"Pacific Northwest powerhouse that grew 2.5x, surging especially from 1990 to 2020."},{"n":"Denver","s":"CO","r":"W","lat":39.7392,"lon":-104.9903,"p":[256491,287861,322412,415786,493887,514678,492365,467610,554636,600158,715522,729019],"note":"Mile High City surged in the 2000s\u20132020s as the Mountain West's economic capital."},{"n":"Colorado Springs","s":"CO","r":"W","lat":38.8339,"lon":-104.8214,"p":[30105,33237,36789,45472,70194,135060,215150,281140,360890,416427,478961,493554],"note":"Aerospace and military hub that grew 16x to nearly half a million."},{"n":"Aurora","s":"CO","r":"W","lat":39.7294,"lon":-104.8319,"p":[983,2295,3437,11421,48548,74974,158588,222103,276393,325078,386261,403130],"note":"Grew from under 1,000 people in 1920 to over 400,000 in the Denver metro."},{"n":"Albuquerque","s":"NM","r":"W","lat":35.0844,"lon":-106.6504,"p":[15157,26570,35449,96815,201189,243751,331767,384736,448607,545852,564559,560326],"note":"Route 66 and national-labs anchor that expanded 37x since 1920."},{"n":"Salt Lake City","s":"UT","r":"W","lat":40.7608,"lon":-111.891,"p":[118110,140267,149934,182121,189454,175885,163034,159936,181743,186440,199723,217783],"note":"Wasatch Front capital experiencing a strong Silicon Slopes urban revival."},{"n":"Boise","s":"ID","r":"W","lat":43.615,"lon":-116.2023,"p":[21393,21544,26130,34393,34481,74990,102451,125738,185787,205671,235684,237963],"note":"Grew 11x over the century, becoming a premier Mountain West migration destination."},{"n":"Billings","s":"MT","r":"W","lat":45.7833,"lon":-108.5007,"p":[15100,16380,23261,31834,52851,61581,66798,81151,89847,104170,117116,121319],"note":"Montana's largest city, growing 8x since 1920."},{"n":"Cheyenne","s":"WY","r":"W","lat":41.14,"lon":-104.8202,"p":[13829,17361,22474,31935,43505,40914,47283,50008,53011,59466,65132,65168],"note":"Wyoming's capital grew steadily nearly 5x over 100 years."},{"n":"Honolulu","s":"HI","r":"W","lat":21.3069,"lon":-157.8583,"p":[83327,137582,179326,248034,294194,324871,365048,365272,371657,337256,350964,344967],"note":"Pacific crossroads that quadrupled from 1920 to 1980 before stabilizing."},{"n":"Anchorage","s":"AK","r":"W","lat":61.2181,"lon":-149.9003,"p":[1856,2277,3495,11254,44237,48081,174431,226338,260283,291826,291247,289600],"note":"Railroad tent town of 1,856 in 1920 that grew 156x after statehood and the 1975 borough merger."}]};
+const YEARS = DATASET.years; // [1920, 1930, ..., 2020, 2024]
+const CITIES = DATASET.cities.map((c, idx) => {
+  let peakPop = 0, peakYear = YEARS[0];
+  c.p.forEach((v, i) => { if (v > peakPop) { peakPop = v; peakYear = YEARS[i]; } });
+  return { ...c, id: idx, peakPop, peakYear };
+});
+
+const REGION_META = {
+  NE: { name: "Northeast", color: "#818cf8" },
+  MW: { name: "Midwest",   color: "#f59e0b" },
+  S:  { name: "South",     color: "#10b981" },
+  W:  { name: "West",      color: "#ec4899" }
+};
+
+const ERAS = [
+  { start: 1920, end: 1930, title: "Roaring Twenties & Industrial Surge",
+    desc: "Auto factories, steel mills, and immigration propel New York, Chicago, Detroit, and Los Angeles." },
+  { start: 1930, end: 1940, title: "The Great Depression",
+    desc: "Urban growth slows sharply across northern hubs while Dust Bowl migrants begin shifting west." },
+  { start: 1940, end: 1960, title: "Postwar Peak of Industrial Cities",
+    desc: "Detroit, Cleveland, St. Louis, Pittsburgh & Philadelphia hit all-time highs; defense factories ignite California & Texas." },
+  { start: 1960, end: 1980, title: "Suburbanization & Rust Belt Shift",
+    desc: "Interstate highways, air conditioning, and deindustrialization trigger steep northern losses and Sun Belt takeoffs." },
+  { start: 1980, end: 2000, title: "Sun Belt & Silicon Valley Boom",
+    desc: "Phoenix, Houston, Dallas, San Jose, and Las Vegas rocket up the national rankings." },
+  { start: 2000, end: 2025, title: "Texas, Mountain West & Urban Revival",
+    desc: "Austin, Frisco, Charlotte, Denver, and Seattle surge while NYC, Boston, and Detroit stabilize or rebound." }
+];
+
+// App State
+const state = {
+  year: 1920,
+  playing: true,
+  speed: 1,         // years per second multiplier (base = 3.2 yrs/sec)
+  region: "ALL",
+  colorMode: "shift",
+  showTrail: true,
+  showLabels: true,
+  activeTab: "race",
+  selectedId: null,
+  hoveredId: null,
+  width: 800,
+  height: 500,
+  usStatesGeo: null,
+  projection: null,
+  projectedPts: [],
+  centerTrail: []
+};
+
+// Interpolation helpers
+function getPopAt(city, year) {
+  if (year <= YEARS[0]) return city.p[0];
+  const last = YEARS.length - 1;
+  if (year >= YEARS[last]) return city.p[last];
+  let i = 0;
+  while (i < last - 1 && YEARS[i + 1] < year) i++;
+  const t = (year - YEARS[i]) / (YEARS[i + 1] - YEARS[i]);
+  // Smooth ease-in-out slightly blended with linear for natural census pacing
+  return city.p[i] + (city.p[i + 1] - city.p[i]) * t;
+}
+
+// Annualized 10-year equivalent growth rate (%) at current year
+function getDecadeChangePct(city, year) {
+  const prevYear = Math.max(YEARS[0], year - 10);
+  const span = year - prevYear;
+  if (span < 0.5) {
+    // At 1920, look ahead to 1920->1930 trend
+    return ((city.p[1] - city.p[0]) / city.p[0]) * 100;
+  }
+  const pNow = getPopAt(city, year);
+  const pPrev = getPopAt(city, prevYear);
+  const rawPct = (pNow - pPrev) / Math.max(1, pPrev);
+  // Scale to 10-year equivalent if span < 10
+  return (rawPct * (10 / span)) * 100;
+}
+
+function getShiftColor(pct) {
+  if (pct >= 25) return "#00f5d4";
+  if (pct >= 5)  return "#38bdf8";
+  if (pct > -5)  return "#94a3b8";
+  if (pct > -15) return "#fb923c";
+  return "#f43f5e";
+}
+
+function getCityColor(city, pct) {
+  if (state.colorMode === "region") return REGION_META[city.r].color;
+  return getShiftColor(pct);
+}
+
+function fmtPop(n) {
+  if (n >= 1e6) return (n / 1e6).toFixed(2) + "M";
+  if (n >= 1e3) return Math.round(n / 1e3).toLocaleString() + "k";
+  return Math.round(n).toLocaleString();
+}
+function fmtPopExact(n) {
+  return Math.round(n).toLocaleString();
+}
+function fmtPct(p) {
+  const sign = p > 0 ? "+" : "";
+  return sign + p.toFixed(1) + "%";
+}
+
+// Pure-JS fallback projection (Albers-like for contiguous US + AK/HI insets) if D3 fails offline
+function makeFallbackProjection(w, h) {
+  const padX = w * 0.08, padY = h * 0.14;
+  const usableW = w - padX * 2;
+  const usableH = h - padY * 2;
+  return function([lon, lat]) {
+    // Alaska inset
+    if (lat > 50) {
+      const x = padX + usableW * 0.08 + ((lon + 150) / 30) * (usableW * 0.12);
+      const y = h - padY - usableH * 0.06 - ((lat - 60) / 10) * (usableH * 0.12);
+      return [x, y];
+    }
+    // Hawaii inset
+    if (lon < -140) {
+      const x = padX + usableW * 0.26 + ((lon + 158) / 8) * (usableW * 0.07);
+      const y = h - padY - usableH * 0.04 - ((lat - 21) / 4) * (usableH * 0.06);
+      return [x, y];
+    }
+    // Contiguous US (-125 to -67, 24.5 to 49.5)
+    const x = padX + ((lon + 125) / 58) * usableW;
+    const y = padY + ((49.5 - lat) / 25) * usableH;
+    return [x, y];
+  };
+}
+
+function buildProjection() {
+  const w = state.width, h = state.height;
+  if (window.d3 && state.usStatesGeo) {
+    state.projection = d3.geoAlbersUsa()
+      .fitExtent([[w * 0.05, h * 0.13], [w * 0.96, h * 0.90]], state.usStatesGeo);
+  } else if (window.d3) {
+    state.projection = d3.geoAlbersUsa()
+      .scale(Math.min(w * 1.15, h * 1.95))
+      .translate([w * 0.51, h * 0.53]);
+  } else {
+    state.projection = makeFallbackProjection(w, h);
+  }
+  state.projectedPts = CITIES.map(c => state.projection([c.lon, c.lat]) || [-999, -999]);
+  computeCenterTrail();
+  renderBaseMap();
+}
+
+function computeCenterTrail() {
+  // Compute weighted mean center of urban population (contiguous 48 + DC for geographic clarity)
+  const pts = [];
+  for (let y = 1920; y <= 2024; y += 2) {
+    let sumW = 0, sumLat = 0, sumLon = 0;
+    for (let i = 0; i < CITIES.length; i++) {
+      const c = CITIES[i];
+      if (c.s === "AK" || c.s === "HI") continue;
+      const p = getPopAt(c, y);
+      sumW += p;
+      sumLat += c.lat * p;
+      sumLon += c.lon * p;
+    }
+    const xy = state.projection([sumLon / sumW, sumLat / sumW]);
+    if (xy) pts.push({ year: y, x: xy[0], y: xy[1], lat: sumLat / sumW, lon: sumLon / sumW });
+  }
+  state.centerTrail = pts;
+}
+
+function renderBaseMap() {
+  const svg = document.getElementById("mapSvg");
+  svg.setAttribute("viewBox", `0 0 ${state.width} ${state.height}`);
+  svg.innerHTML = "";
+  if (window.d3 && state.usStatesGeo && state.projection) {
+    const path = d3.geoPath().projection(state.projection);
+    const sel = d3.select(svg);
+    sel.append("g")
+      .selectAll("path")
+      .data(state.usStatesGeo.features)
+      .join("path")
+      .attr("d", path)
+      .attr("fill", "#0e192e")
+      .attr("stroke", "#233659")
+      .attr("stroke-width", 0.9);
+  } else {
+    // Subtle graticule fallback
+    const ns = "http://www.w3.org/2000/svg";
+    for (let lat = 25; lat <= 50; lat += 5) {
+      const p1 = state.projection([-125, lat]);
+      const p2 = state.projection([-67, lat]);
+      if (!p1 || !p2) continue;
+      const line = document.createElementNS(ns, "line");
+      line.setAttribute("x1", p1[0]); line.setAttribute("y1", p1[1]);
+      line.setAttribute("x2", p2[0]); line.setAttribute("y2", p2[1]);
+      line.setAttribute("stroke", "#162440"); line.setAttribute("stroke-width", "0.7");
+      svg.appendChild(line);
+    }
+    for (let lon = -125; lon <= -65; lon += 10) {
+      const p1 = state.projection([lon, 24.5]);
+      const p2 = state.projection([lon, 49.5]);
+      if (!p1 || !p2) continue;
+      const line = document.createElementNS(ns, "line");
+      line.setAttribute("x1", p1[0]); line.setAttribute("y1", p1[1]);
+      line.setAttribute("x2", p2[0]); line.setAttribute("y2", p2[1]);
+      line.setAttribute("stroke", "#162440"); line.setAttribute("stroke-width", "0.7");
+      svg.appendChild(line);
+    }
+  }
+}
+
+// Compute current snapshot for all cities
+function getSnapshot(year) {
+  const items = CITIES.map((c, idx) => {
+    const pop = getPopAt(c, year);
+    const pct = getDecadeChangePct(c, year);
+    return { city: c, idx, pop, pct };
+  });
+  items.sort((a, b) => b.pop - a.pop);
+  items.forEach((it, rankIdx) => { it.rank = rankIdx + 1; });
+  return items;
+}
+
+// Canvas rendering
+const canvas = document.getElementById("mapCanvas");
+const ctx = canvas.getContext("2d");
+
+function popToRadius(pop) {
+  // Area proportional to population; scale gracefully with viewport
+  const scale = Math.min(state.width, state.height) / 620;
+  return Math.max(2.4, Math.sqrt(pop / 10000) * 1.48 * Math.max(0.75, scale));
+}
+
+let lastSnapshot = [];
+
+function renderFrame() {
+  const dpr = window.devicePixelRatio || 1;
+  ctx.save();
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, state.width, state.height);
+
+  const snapshot = getSnapshot(state.year);
+  lastSnapshot = snapshot;
+
+  // Draw bubbles back-to-front (largest first so smaller cities remain visible/clickable)
+  for (let i = 0; i < snapshot.length; i++) {
+    const it = snapshot[i];
+    const c = it.city;
+    const pt = state.projectedPts[it.idx];
+    if (!pt || pt[0] < -50) continue;
+
+    const inRegion = state.region === "ALL" || c.r === state.region;
+    const isSel = state.selectedId === c.id;
+    const isHov = state.hoveredId === c.id;
+    const r = popToRadius(it.pop);
+    const col = getCityColor(c, it.pct);
+
+    const alpha = inRegion ? (isSel || isHov ? 0.95 : 0.72) : 0.08;
+
+    // Soft outer halo for booming or large cities
+    if (inRegion && (r > 9 || it.pct >= 25 || isSel || isHov)) {
+      const haloR = r * (isSel ? 2.4 : it.pct >= 30 ? 2.0 : 1.65);
+      const grad = ctx.createRadialGradient(pt[0], pt[1], r * 0.2, pt[0], pt[1], haloR);
+      grad.addColorStop(0, hexToRgba(col, isSel ? 0.42 : 0.24));
+      grad.addColorStop(1, hexToRgba(col, 0));
+      ctx.beginPath();
+      ctx.arc(pt[0], pt[1], haloR, 0, Math.PI * 2);
+      ctx.fillStyle = grad;
+      ctx.fill();
+    }
+
+    // Core bubble
+    ctx.beginPath();
+    ctx.arc(pt[0], pt[1], r, 0, Math.PI * 2);
+    ctx.fillStyle = hexToRgba(col, alpha);
+    ctx.fill();
+
+    // Crisp rim
+    ctx.lineWidth = isSel || isHov ? 2.2 : 0.9;
+    ctx.strokeStyle = isSel || isHov ? "#ffffff" : hexToRgba(col, inRegion ? 0.95 : 0.15);
+    ctx.stroke();
+
+    // Subtle animated pulse ring on booming cities (> +35% decade growth)
+    if (inRegion && it.pct >= 35 && state.colorMode === "shift") {
+      const phase = ((performance.now() / 1400) + (c.id * 0.17)) % 1;
+      const pr = r + phase * (r * 0.9 + 8);
+      ctx.beginPath();
+      ctx.arc(pt[0], pt[1], pr, 0, Math.PI * 2);
+      ctx.strokeStyle = hexToRgba("#00f5d4", (1 - phase) * 0.45);
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+    }
+  }
+
+  // Center of Urban Population trail
+  if (state.showTrail && state.centerTrail.length > 1) {
+    const pts = state.centerTrail.filter(p => p.year <= state.year + 0.5);
+    if (pts.length >= 2) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+      ctx.strokeStyle = "rgba(253, 224, 71, 0.85)";
+      ctx.lineWidth = 2.4;
+      ctx.setLineDash([4, 3]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Start dot (1920)
+      ctx.beginPath();
+      ctx.arc(pts[0].x, pts[0].y, 3.5, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(253, 224, 71, 0.7)";
+      ctx.fill();
+
+      // Current center crosshair
+      const cur = pts[pts.length - 1];
+      ctx.beginPath();
+      ctx.arc(cur.x, cur.y, 7, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(253, 224, 71, 0.25)";
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(cur.x, cur.y, 3.8, 0, Math.PI * 2);
+      ctx.fillStyle = "#fde047";
+      ctx.fill();
+      ctx.strokeStyle = "#070b14";
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      ctx.font = "600 10px -apple-system, Inter, sans-serif";
+      ctx.fillStyle = "#fde047";
+      ctx.textAlign = "left";
+      ctx.fillText("Urban Center", cur.x + 9, cur.y + 3);
+      ctx.restore();
+    }
+  }
+
+  // City labels (top 14 visible + selected + hovered, with simple collision avoidance)
+  if (state.showLabels) {
+    const placed = [];
+    ctx.font = "600 10.5px -apple-system, Inter, sans-serif";
+    ctx.textAlign = "left";
+    const candidates = snapshot.filter((it, idx) =>
+      (state.region === "ALL" || it.city.r === state.region) &&
+      (idx < 18 || it.city.id === state.selectedId || it.city.id === state.hoveredId)
+    );
+    // Prioritize selected/hovered first
+    candidates.sort((a, b) => {
+      const aP = a.city.id === state.selectedId || a.city.id === state.hoveredId ? -1 : a.rank;
+      const bP = b.city.id === state.selectedId || b.city.id === state.hoveredId ? -1 : b.rank;
+      return aP - bP;
+    });
+    for (const it of candidates) {
+      const pt = state.projectedPts[it.idx];
+      if (!pt || pt[0] < 0) continue;
+      const r = popToRadius(it.pop);
+      const label = it.city.n;
+      const tw = ctx.measureText(label).width;
+      const lx = pt[0] + r + 4;
+      const ly = pt[1] + 3.5;
+      const box = { x1: lx - 2, y1: ly - 10, x2: lx + tw + 2, y2: ly + 3 };
+      const overlaps = placed.some(b => !(box.x2 < b.x1 || box.x1 > b.x2 || box.y2 < b.y1 || box.y1 > b.y2));
+      if (overlaps && it.city.id !== state.selectedId && it.city.id !== state.hoveredId) continue;
+      placed.push(box);
+
+      ctx.fillStyle = "rgba(7, 11, 20, 0.72)";
+      ctx.fillText(label, lx + 1, ly + 1);
+      ctx.fillStyle = it.city.id === state.selectedId || it.city.id === state.hoveredId ? "#ffffff" : "#dbe7fa";
+      ctx.fillText(label, lx, ly);
+    }
+  }
+
+  ctx.restore();
+  updateHUD(snapshot);
+}
+
+function hexToRgba(hex, a) {
+  const h = hex.replace("#", "");
+  const r = parseInt(h.substring(0, 2), 16);
+  const g = parseInt(h.substring(2, 4), 16);
+  const b = parseInt(h.substring(4, 6), 16);
+  return `rgba(${r},${g},${b},${a})`;
+}
+
+// HUD & Sidebar Updates
+let lastUiUpdate = 0;
+function updateHUD(snapshot, force = false) {
+  const yrInt = Math.floor(state.year);
+  document.getElementById("yearDisplay").textContent = yrInt;
+  document.getElementById("yearSlider").value = state.year.toFixed(1);
+
+  const era = ERAS.find(e => state.year >= e.start && state.year < e.end) || ERAS[ERAS.length - 1];
+  document.getElementById("eraTitle").textContent = era.title;
+  document.getElementById("eraDesc").textContent = era.desc;
+
+  let total = 0, sunbelt = 0, overMillion = 0;
+  for (const it of snapshot) {
+    total += it.pop;
+    if (it.city.r === "S" || it.city.r === "W") sunbelt += it.pop;
+    if (it.pop >= 1e6) overMillion++;
+  }
+  document.getElementById("kpiTotal").textContent = (total / 1e6).toFixed(1) + "M";
+  document.getElementById("kpiSunbelt").textContent = ((sunbelt / total) * 100).toFixed(1) + "%";
+  document.getElementById("kpiMillion").textContent = overMillion;
+
+  // Highlight nearest decade tick
+  document.querySelectorAll("#decadeTicks button").forEach(btn => {
+    const y = Number(btn.dataset.y);
+    btn.classList.toggle("active", Math.abs(state.year - y) < 3.5);
+  });
+
+  const now = performance.now();
+  if (force || now - lastUiUpdate > 85) {
+    lastUiUpdate = now;
+    renderSidebar(snapshot);
+    if (state.selectedId !== null) updateDrawer(snapshot);
+  }
+}
+
+function renderLegend() {
+  const el = document.getElementById("legendBox");
+  if (state.colorMode === "shift") {
+    el.innerHTML = `
+      <div class="legend-title">10-Year Population Shift &middot; Bubble Area = Population</div>
+      <div class="legend-items">
+        <div class="legend-item"><span class="swatch" style="background:#00f5d4"></span>Boom (&gt;+25%)</div>
+        <div class="legend-item"><span class="swatch" style="background:#38bdf8"></span>Growth (+5% to +25%)</div>
+        <div class="legend-item"><span class="swatch" style="background:#94a3b8"></span>Stable (&plusmn;5%)</div>
+        <div class="legend-item"><span class="swatch" style="background:#fb923c"></span>Decline (-5% to -15%)</div>
+        <div class="legend-item"><span class="swatch" style="background:#f43f5e"></span>Drop (&lt;-15%)</div>
+      </div>`;
+  } else {
+    el.innerHTML = `
+      <div class="legend-title">U.S. Census Region &middot; Bubble Area = Population</div>
+      <div class="legend-items">
+        <div class="legend-item"><span class="swatch" style="background:#818cf8"></span>Northeast</div>
+        <div class="legend-item"><span class="swatch" style="background:#f59e0b"></span>Midwest</div>
+        <div class="legend-item"><span class="swatch" style="background:#10b981"></span>South</div>
+        <div class="legend-item"><span class="swatch" style="background:#ec4899"></span>West</div>
+      </div>`;
+  }
+}
+
+function renderSidebar(snapshot) {
+  const body = document.getElementById("sideBody");
+  const filtered = state.region === "ALL" ? snapshot : snapshot.filter(it => it.city.r === state.region);
+
+  if (state.activeTab === "race") {
+    const top = filtered.slice(0, 15);
+    const maxPop = top.length ? top[0].pop : 1;
+    let html = `<div class="side-section-title"><span>Largest Cities (${Math.floor(state.year)})</span><span>10-Yr Shift</span></div><div class="race-list">`;
+    for (const it of top) {
+      const col = getCityColor(it.city, it.pct);
+      const pctCol = getShiftColor(it.pct);
+      const w = Math.max(2, (it.pop / maxPop) * 100);
+      const sel = state.selectedId === it.city.id ? "selected" : "";
+      html += `
+        <div class="race-row ${sel}" data-id="${it.city.id}">
+          <div class="race-meta">
+            <div class="race-left">
+              <span class="race-rank">${it.rank}</span>
+              <span class="race-city">${it.city.n}</span>
+              <span class="race-st">${it.city.s}</span>
+            </div>
+            <div class="race-right">
+              <span class="race-pop">${fmtPop(it.pop)}</span>
+              <span class="race-pct" style="color:${pctCol}">${fmtPct(it.pct)}</span>
+            </div>
+          </div>
+          <div class="race-track"><div class="race-bar" style="width:${w.toFixed(1)}%;background:${col}"></div></div>
+        </div>`;
+    }
+    html += `</div>`;
+    body.innerHTML = html;
+  } else if (state.activeTab === "shifts") {
+    const byPct = [...filtered].sort((a, b) => b.pct - a.pct);
+    const gainers = byPct.slice(0, 7);
+    const losers = byPct.slice(-7).reverse().filter(x => x.pct < 5);
+
+    let html = `<div class="side-section-title"><span>Fastest Booming (${Math.floor(state.year)})</span><span>10-Yr %</span></div>`;
+    for (const it of gainers) {
+      html += `
+        <div class="shift-card" data-id="${it.city.id}">
+          <div><strong>${it.city.n}</strong> <span style="color:var(--muted)">${it.city.s}</span>
+            <div style="font-size:10.5px;color:var(--muted)">${fmtPopExact(it.pop)} &middot; Rank #${it.rank}</div>
+          </div>
+          <span class="shift-badge" style="background:rgba(0,245,212,0.14);color:#00f5d4">${fmtPct(it.pct)}</span>
+        </div>`;
+    }
+    html += `<div class="side-section-title" style="margin-top:14px"><span>Steepest Declines (${Math.floor(state.year)})</span><span>10-Yr %</span></div>`;
+    if (losers.length === 0) {
+      html += `<div style="font-size:12px;color:var(--muted);padding:8px 0">Almost all tracked cities grew during this decade.</div>`;
+    } else {
+      for (const it of losers) {
+        const col = it.pct < -10 ? "#f43f5e" : "#fb923c";
+        html += `
+          <div class="shift-card" data-id="${it.city.id}">
+            <div><strong>${it.city.n}</strong> <span style="color:var(--muted)">${it.city.s}</span>
+              <div style="font-size:10.5px;color:var(--muted)">${fmtPopExact(it.pop)} &middot; Rank #${it.rank}</div>
+            </div>
+            <span class="shift-badge" style="background:${hexToRgba(col, 0.16)};color:${col}">${fmtPct(it.pct)}</span>
+          </div>`;
+      }
+    }
+    body.innerHTML = html;
+  } else if (state.activeTab === "regions") {
+    const totals = { NE: 0, MW: 0, S: 0, W: 0 };
+    let grand = 0;
+    for (const it of snapshot) { totals[it.city.r] += it.pop; grand += it.pop; }
+
+    let html = `<div class="side-section-title"><span>Share of Major-City Population</span><span>${Math.floor(state.year)}</span></div>`;
+    html += `<div class="region-grid">`;
+    for (const k of ["NE", "MW", "S", "W"]) {
+      const share = (totals[k] / grand) * 100;
+      html += `
+        <div class="reg-card">
+          <div class="rt"><span class="swatch" style="background:${REGION_META[k].color}"></span>${REGION_META[k].name}</div>
+          <div class="rv">${share.toFixed(1)}%</div>
+          <div class="rs">${(totals[k] / 1e6).toFixed(2)}M residents</div>
+        </div>`;
+    }
+    html += `</div><svg id="regionChartSvg" viewBox="0 0 340 210"></svg>`;
+    html += `<div class="reg-insight">
+      <strong>The Great Sun Belt Shift:</strong> In 1920, Northeast &amp; Midwest cities held nearly <strong>73%</strong> of America's major-city population. By 2024, the South &amp; West account for over <strong>63%</strong>, pulling the weighted center of urban population hundreds of miles southwest.
+    </div>`;
+    body.innerHTML = html;
+    drawRegionChart();
+  }
+}
+
+// Precompute regional shares across all Census years for the stacked chart
+const REGION_SERIES = YEARS.map((yr, yi) => {
+  const t = { NE: 0, MW: 0, S: 0, W: 0 };
+  let sum = 0;
+  for (const c of CITIES) { t[c.r] += c.p[yi]; sum += c.p[yi]; }
+  return { year: yr, NE: t.NE / sum, MW: t.MW / sum, S: t.S / sum, W: t.W / sum };
+});
+
+function drawRegionChart() {
+  const svg = document.getElementById("regionChartSvg");
+  if (!svg) return;
+  const W = 340, H = 210, padL = 32, padR = 14, padT = 16, padB = 26;
+  const cw = W - padL - padR, ch = H - padT - padB;
+  const xOf = y => padL + ((y - 1920) / 104) * cw;
+  const yOf = v => padT + (1 - v) * ch;
+
+  const order = ["NE", "MW", "S", "W"];
+  let out = "";
+
+  // Grid lines
+  [0, 0.25, 0.5, 0.75, 1].forEach(v => {
+    const y = yOf(v);
+    out += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#1c2a45" stroke-width="1"/>`;
+    out += `<text x="${padL - 5}" y="${y + 3}" text-anchor="end" fill="#6f83a6" font-size="9">${Math.round(v * 100)}%</text>`;
+  });
+
+  // Stacked areas
+  const cumPrev = YEARS.map(() => 0);
+  for (const reg of order) {
+    const topPts = [];
+    const botPts = [];
+    REGION_SERIES.forEach((row, i) => {
+      const y0 = cumPrev[i];
+      const y1 = y0 + row[reg];
+      cumPrev[i] = y1;
+      topPts.push(`${xOf(row.year).toFixed(1)},${yOf(y1).toFixed(1)}`);
+      botPts.unshift(`${xOf(row.year).toFixed(1)},${yOf(y0).toFixed(1)}`);
+    });
+    out += `<polygon points="${topPts.concat(botPts).join(" ")}" fill="${hexToRgba(REGION_META[reg].color, 0.52)}" stroke="${REGION_META[reg].color}" stroke-width="1.2"/>`;
+  }
+
+  // X ticks
+  [1920, 1950, 1980, 2000, 2024].forEach(y => {
+    out += `<text x="${xOf(y)}" y="${H - 8}" text-anchor="middle" fill="#8b9bb8" font-size="9.5">${y}</text>`;
+  });
+
+  // Current year playhead
+  const px = xOf(state.year);
+  out += `<line x1="${px}" y1="${padT - 4}" x2="${px}" y2="${H - padB}" stroke="#ffffff" stroke-width="1.8"/>`;
+  out += `<circle cx="${px}" cy="${padT - 4}" r="3.2" fill="#00f5d4"/>`;
+
+  svg.innerHTML = out;
+}
+
+// City Detail Drawer
+function selectCity(id) {
+  state.selectedId = id;
+  const drawer = document.getElementById("cityDrawer");
+  if (id === null) {
+    drawer.classList.remove("open");
+    return;
+  }
+  drawer.classList.add("open");
+  updateDrawer(lastSnapshot);
+  renderFrame();
+}
+
+function updateDrawer(snapshot) {
+  const it = snapshot.find(x => x.city.id === state.selectedId);
+  if (!it) return;
+  const c = it.city;
+  document.getElementById("dName").textContent = `${c.n}, ${c.s}`;
+  document.getElementById("dSub").textContent = `${REGION_META[c.r].name} \u00B7 Rank #${it.rank} in ${Math.floor(state.year)}`;
+  document.getElementById("dYearLbl").textContent = `${Math.floor(state.year)} Pop`;
+  document.getElementById("dPop").textContent = fmtPop(it.pop);
+  document.getElementById("dPeak").textContent = `${fmtPop(c.peakPop)} (${c.peakYear})`;
+  const mult = c.p[c.p.length - 1] / c.p[0];
+  const centEl = document.getElementById("dCentury");
+  centEl.textContent = mult >= 2 ? `${mult.toFixed(1)}\u00D7` : fmtPct((mult - 1) * 100);
+  centEl.style.color = mult >= 1 ? "#00f5d4" : "#f43f5e";
+  document.getElementById("dNote").textContent = c.note;
+
+  // Draw Sparkline
+  const svg = document.getElementById("sparklineSvg");
+  const W = 285, H = 90, padL = 8, padR = 8, padT = 12, padB = 18;
+  const maxP = c.peakPop * 1.08;
+  const xOf = y => padL + ((y - 1920) / 104) * (W - padL - padR);
+  const yOf = p => padT + (1 - p / maxP) * (H - padT - padB);
+
+  const pts = YEARS.map((y, i) => `${xOf(y).toFixed(1)},${yOf(c.p[i]).toFixed(1)}`);
+  const area = `${padL},${H - padB} ${pts.join(" ")} ${xOf(2024).toFixed(1)},${H - padB}`;
+  const cx = xOf(state.year), cy = yOf(it.pop);
+  const col = getCityColor(c, it.pct);
+
+  svg.innerHTML = `
+    <defs>
+      <linearGradient id="spGrad" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="${col}" stop-opacity="0.45"/>
+        <stop offset="100%" stop-color="${col}" stop-opacity="0.02"/>
+      </linearGradient>
+    </defs>
+    <polygon points="${area}" fill="url(#spGrad)"/>
+    <polyline points="${pts.join(" ")}" fill="none" stroke="${col}" stroke-width="2" stroke-linejoin="round"/>
+    <line x1="${cx}" y1="${padT}" x2="${cx}" y2="${H - padB}" stroke="rgba(255,255,255,0.35)" stroke-dasharray="2,2"/>
+    <circle cx="${cx}" cy="${cy}" r="4" fill="#ffffff" stroke="${col}" stroke-width="2"/>
+    <text x="${padL}" y="${H - 4}" fill="#6f83a6" font-size="9">1920</text>
+    <text x="${W / 2}" y="${H - 4}" text-anchor="middle" fill="#6f83a6" font-size="9">1970</text>
+    <text x="${W - padR}" y="${H - 4}" text-anchor="end" fill="#6f83a6" font-size="9">2024</text>
+  `;
+}
+
+// Mouse hit-testing on canvas
+function hitTestCity(mx, my) {
+  // Check smallest/topmost first so small cities inside large halos can be picked
+  let best = null, bestDist = Infinity;
+  for (let i = lastSnapshot.length - 1; i >= 0; i--) {
+    const it = lastSnapshot[i];
+    if (state.region !== "ALL" && it.city.r !== state.region) continue;
+    const pt = state.projectedPts[it.idx];
+    if (!pt) continue;
+    const r = Math.max(7, popToRadius(it.pop) + 2);
+    const d = Math.hypot(mx - pt[0], my - pt[1]);
+    if (d <= r && d < bestDist) {
+      bestDist = d;
+      best = it;
+    }
+  }
+  return best;
+}
+
+const tooltip = document.getElementById("tooltip");
+canvas.addEventListener("mousemove", e => {
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+  const hit = hitTestCity(mx, my);
+  if (hit) {
+    state.hoveredId = hit.city.id;
+    canvas.style.cursor = "pointer";
+    const pctCol = getShiftColor(hit.pct);
+    tooltip.innerHTML = `
+      <div class="tt-head">
+        <span class="tt-name">${hit.city.n}, ${hit.city.s}</span>
+        <span class="tt-rank">#${hit.rank}</span>
+      </div>
+      <div class="tt-row"><span>${Math.floor(state.year)} Population</span><strong>${fmtPopExact(hit.pop)}</strong></div>
+      <div class="tt-row"><span>10-Year Shift</span><strong style="color:${pctCol}">${fmtPct(hit.pct)}</strong></div>
+      <div class="tt-row"><span>Peak</span><strong>${fmtPop(hit.city.peakPop)} (${hit.city.peakYear})</strong></div>
+      <div class="tt-hint">Click to inspect 100-year trajectory</div>
+    `;
+    tooltip.style.display = "block";
+    const tx = mx + 16 + 210 > state.width ? mx - 215 : mx + 16;
+    const ty = my + 16 + 125 > state.height ? my - 120 : my + 16;
+    tooltip.style.left = tx + "px";
+    tooltip.style.top = ty + "px";
+  } else {
+    state.hoveredId = null;
+    canvas.style.cursor = "crosshair";
+    tooltip.style.display = "none";
+  }
+});
+
+canvas.addEventListener("mouseleave", () => {
+  state.hoveredId = null;
+  tooltip.style.display = "none";
+});
+
+canvas.addEventListener("click", e => {
+  const rect = canvas.getBoundingClientRect();
+  const hit = hitTestCity(e.clientX - rect.left, e.clientY - rect.top);
+  selectCity(hit ? hit.city.id : null);
+});
+
+// Sidebar click delegation
+document.getElementById("sideBody").addEventListener("click", e => {
+  const row = e.target.closest("[data-id]");
+  if (row) selectCity(Number(row.dataset.id));
+});
+
+// Controls wiring
+function updatePlayIcon() {
+  document.getElementById("playIcon").innerHTML = state.playing
+    ? '<rect x="5" y="4" width="5" height="16" rx="1"/><rect x="14" y="4" width="5" height="16" rx="1"/>'
+    : '<polygon points="6,4 20,12 6,20"/>';
+}
+
+document.getElementById("playBtn").addEventListener("click", () => {
+  if (state.year >= 2024 && !state.playing) state.year = 1920;
+  state.playing = !state.playing;
+  updatePlayIcon();
+});
+
+document.getElementById("resetBtn").addEventListener("click", () => {
+  state.year = 1920;
+  state.playing = true;
+  updatePlayIcon();
+  renderFrame();
+  updateHUD(lastSnapshot, true);
+});
+
+document.getElementById("yearSlider").addEventListener("input", e => {
+  state.year = parseFloat(e.target.value);
+  state.playing = false;
+  updatePlayIcon();
+  renderFrame();
+  updateHUD(lastSnapshot, true);
+});
+
+// Decade ticks
+const ticksEl = document.getElementById("decadeTicks");
+YEARS.forEach(y => {
+  const btn = document.createElement("button");
+  btn.textContent = y;
+  btn.dataset.y = y;
+  btn.addEventListener("click", () => {
+    state.year = y;
+    state.playing = false;
+    updatePlayIcon();
+    renderFrame();
+    updateHUD(lastSnapshot, true);
+  });
+  ticksEl.appendChild(btn);
+});
+
+// Speed control
+document.getElementById("speedControl").addEventListener("click", e => {
+  const btn = e.target.closest("button");
+  if (!btn) return;
+  state.speed = parseFloat(btn.dataset.speed);
+  document.querySelectorAll("#speedControl button").forEach(b => b.classList.toggle("active", b === btn));
+});
+
+// Region filter
+document.getElementById("regionFilter").addEventListener("click", e => {
+  const btn = e.target.closest("button");
+  if (!btn) return;
+  state.region = btn.dataset.reg;
+  document.querySelectorAll("#regionFilter button").forEach(b => b.classList.toggle("active", b === btn));
+  renderFrame();
+  updateHUD(lastSnapshot, true);
+});
+
+// Color mode
+document.getElementById("colorMode").addEventListener("click", e => {
+  const btn = e.target.closest("button");
+  if (!btn) return;
+  state.colorMode = btn.dataset.mode;
+  document.querySelectorAll("#colorMode button").forEach(b => b.classList.toggle("active", b === btn));
+  renderLegend();
+  renderFrame();
+  updateHUD(lastSnapshot, true);
+});
+
+// Toggles
+document.getElementById("toggleTrail").addEventListener("click", e => {
+  state.showTrail = !state.showTrail;
+  e.currentTarget.classList.toggle("active", state.showTrail);
+  renderFrame();
+});
+document.getElementById("toggleLabels").addEventListener("click", e => {
+  state.showLabels = !state.showLabels;
+  e.currentTarget.classList.toggle("active", state.showLabels);
+  renderFrame();
+});
+
+// Sidebar tabs
+document.getElementById("sideTabs").addEventListener("click", e => {
+  const btn = e.target.closest("button");
+  if (!btn) return;
+  state.activeTab = btn.dataset.tab;
+  document.querySelectorAll("#sideTabs button").forEach(b => b.classList.toggle("active", b === btn));
+  renderSidebar(lastSnapshot);
+});
+
+// Drawer close
+document.getElementById("dClose").addEventListener("click", () => selectCity(null));
+
+// City search
+const searchInput = document.getElementById("citySearch");
+const searchResults = document.getElementById("searchResults");
+searchInput.addEventListener("input", () => {
+  const q = searchInput.value.trim().toLowerCase();
+  if (!q) { searchResults.classList.remove("open"); return; }
+  const matches = CITIES.filter(c =>
+    c.n.toLowerCase().includes(q) || c.s.toLowerCase() === q || `${c.n}, ${c.s}`.toLowerCase().includes(q)
+  ).slice(0, 8);
+  if (!matches.length) { searchResults.classList.remove("open"); return; }
+  searchResults.innerHTML = matches.map(c =>
+    `<div class="search-item" data-id="${c.id}"><span>${c.n}, ${c.s}</span><span>${fmtPop(c.p[c.p.length - 1])}</span></div>`
+  ).join("");
+  searchResults.classList.add("open");
+});
+searchResults.addEventListener("click", e => {
+  const item = e.target.closest(".search-item");
+  if (!item) return;
+  selectCity(Number(item.dataset.id));
+  searchInput.value = "";
+  searchResults.classList.remove("open");
+});
+document.addEventListener("click", e => {
+  if (!e.target.closest(".search-wrap")) searchResults.classList.remove("open");
+});
+
+// Keyboard shortcuts
+document.addEventListener("keydown", e => {
+  if (document.activeElement === searchInput) return;
+  if (e.code === "Space") {
+    e.preventDefault();
+    if (state.year >= 2024 && !state.playing) state.year = 1920;
+    state.playing = !state.playing;
+    updatePlayIcon();
+  } else if (e.code === "ArrowRight") {
+    state.playing = false; updatePlayIcon();
+    state.year = Math.min(2024, Math.floor(state.year) + 1);
+    renderFrame(); updateHUD(lastSnapshot, true);
+  } else if (e.code === "ArrowLeft") {
+    state.playing = false; updatePlayIcon();
+    state.year = Math.max(1920, Math.ceil(state.year) - 1);
+    renderFrame(); updateHUD(lastSnapshot, true);
+  } else if (e.code === "Escape") {
+    selectCity(null);
+  }
+});
+
+// Resize handler
+function handleResize() {
+  const stage = document.getElementById("mapStage");
+  const rect = stage.getBoundingClientRect();
+  state.width = Math.max(300, rect.width);
+  state.height = Math.max(260, rect.height);
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.round(state.width * dpr);
+  canvas.height = Math.round(state.height * dpr);
+  buildProjection();
+  renderFrame();
+}
+window.addEventListener("resize", handleResize);
+
+// Animation loop
+let lastTs = performance.now();
+function tick(ts) {
+  const dt = Math.min(0.1, (ts - lastTs) / 1000);
+  lastTs = ts;
+  if (state.playing) {
+    state.year += dt * 3.4 * state.speed;
+    if (state.year >= 2024) {
+      state.year = 2024;
+      state.playing = false;
+      updatePlayIcon();
+      renderFrame();
+      updateHUD(lastSnapshot, true);
+    }
+  }
+  renderFrame();
+  requestAnimationFrame(tick);
+}
+
+// Init
+renderLegend();
+updatePlayIcon();
+handleResize();
+
+// Fetch accurate US states TopoJSON (with graceful fallback if offline)
+if (window.d3 && window.topojson) {
+  fetch("https://cdn.jsdelivr.net/npm/us-atlas@3/states-10m.json")
+    .then(r => r.json())
+    .then(us => {
+      state.usStatesGeo = topojson.feature(us, us.objects.states);
+      buildProjection();
+      renderFrame();
+    })
+    .catch(() => {
+      // Offline fallback already active
+    });
+}
+
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
